@@ -68,10 +68,13 @@ export async function retrieveCart(cartId?: string, fields?: string) {
       .then(({ cart }: { cart: HttpTypes.StoreCart }) => cart)
       .catch(() => null)
 
+    // retrieveCart runs during server-component render (the (main) layout), and
+    // Next.js 15 throws if revalidateTag() is called during render — which
+    // crashed every page for a visitor with such a cart. Do not revalidate here:
+    // just hand back the freshly fetched cart. The cache entry is refreshed by
+    // the next cart mutation (all of which revalidate from server actions).
     if (refreshed) {
       cart = refreshed
-      const cartCacheTag = await getCacheTag("carts")
-      revalidateTag(cartCacheTag)
     }
   }
 
