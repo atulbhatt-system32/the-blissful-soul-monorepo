@@ -746,7 +746,7 @@ export default function BookNowClient({
                         {!isSession && (item.quantity ?? 1) > 1 && (
                           <p className="text-xs text-gray-500 mt-0.5">Qty: {item.quantity}</p>
                         )}
-                        {!isSession && unitPrice === 0 && isAutoGift && (
+                        {!isSession && itemTotal === 0 && isAutoGift && (
                           <div className="flex flex-col gap-y-1.5 mt-0.5">
                             <p className="text-[10px] uppercase tracking-widest text-[#C5A059] font-black">FREE GIFT</p>
                             {giftLabel && (
@@ -760,7 +760,9 @@ export default function BookNowClient({
                           <p className="text-[#2C1E36] font-bold text-sm mt-1">₹0.00</p>
                         ) : (
                           <div className="flex items-center gap-2 mt-1">
-                            <p className="text-[#2C1E36] font-bold text-sm">{priceLabel}</p>
+                            <p className="text-[#2C1E36] font-bold text-sm">
+                              {hasDiscount && itemTotal === 0 ? "FREE" : priceLabel}
+                            </p>
                             {hasDiscount && (
                               <p className="text-gray-400 text-xs line-through">{originalPriceLabel}</p>
                             )}

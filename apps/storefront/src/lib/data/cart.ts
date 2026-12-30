@@ -284,7 +284,14 @@ export async function getCartForBookingStep() {
       headers,
       cache: "no-store",
     })
-    .then(({ cart }: { cart: HttpTypes.StoreCart }) => cart)
+    .then(({ cart }: { cart: HttpTypes.StoreCart }) => {
+      // The booking page charges the item totals it reads here. A free plate has
+      // its full price for a moment while it is being added, so never count it.
+      cart.items?.forEach((item) => {
+        if (item.metadata?.is_free_plate_offer) item.total = 0
+      })
+      return cart
+    })
     .catch(() => null)
 }
 
@@ -306,6 +313,10 @@ export async function setShippingMethod({
       // In Medusa v2, addShippingMethod computes promo adjustments before shipping tax lines
       // are persisted, producing a negative shipping total on tax-inclusive rates.
       await sdk.store.cart.update(cartId, {}, {}, headers).catch(() => null)
+
+      // Delivery counts towards the free plate offer, so choosing it can add a
+      // gift. Wait for that subscriber, as the other cart actions here do.
+      await new Promise((resolve) => setTimeout(resolve, 1000))
 
       const cartCacheTag = await getCacheTag("carts")
       revalidateTag(cartCacheTag)

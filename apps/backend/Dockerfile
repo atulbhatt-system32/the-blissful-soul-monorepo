@@ -79,4 +79,6 @@ COPY --from=builder --chown=node:node /app/apps/backend/.medusa/server ./
 USER node
 EXPOSE 9000
 
-CMD ["sh", "-c", "node_modules/.bin/medusa db:migrate && node_modules/.bin/medusa exec setup-weight-shipping.js && node_modules/.bin/medusa start"]
+# setup-free-plate sets the offer up once and is a no-op after that. It must never
+# stop the backend from starting, hence the "|| echo".
+CMD ["sh", "-c", "node_modules/.bin/medusa db:migrate && node_modules/.bin/medusa exec setup-weight-shipping.js && (SETUP_ONCE=1 node_modules/.bin/medusa exec src/scripts/setup-free-plate.js || echo 'Free plate setup failed, starting anyway') && node_modules/.bin/medusa start"]
