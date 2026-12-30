@@ -2,6 +2,7 @@ import { type SubscriberArgs, type SubscriberConfig } from "@medusajs/medusa"
 import { addToCartWorkflow } from "@medusajs/medusa/core-flows"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import {
+  FREE_PLATE_AUTO_ADD_KEY,
   FREE_PLATE_LINE_METADATA,
   getFreePlateCart,
   getFreePlateOffer,
@@ -22,11 +23,11 @@ export default async function freePlateAutoAdd({
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
 
   try {
-    const offer = await getFreePlateOffer(container)
-    if (!offer?.variantId) return
-
     const cart = await getFreePlateCart(container, data.id)
     if (!cart || cart.completed_at) return
+
+    const offer = await getFreePlateOffer(container, cart.sales_channel_id)
+    if (!offer?.variantId) return
 
     const plan = planFreePlate(cart, offer)
     if (!plan.shouldAddPlate) return
@@ -41,6 +42,7 @@ export default async function freePlateAutoAdd({
             metadata: { ...FREE_PLATE_LINE_METADATA },
           },
         ],
+        additional_data: { [FREE_PLATE_AUTO_ADD_KEY]: true },
       },
     })
 
@@ -48,7 +50,7 @@ export default async function freePlateAutoAdd({
       `[free-plate] Added a free plate to ${cart.id} (${plan.qualifyingTotal} > ${offer.threshold})`
     )
   } catch (error: any) {
-    // Most likely out of stock. The cart still works, just without the gift.
+    // The cart still works, just without the gift.
     logger.error(`[free-plate] Could not add the plate to ${data.id}: ${error.message}`)
   }
 }

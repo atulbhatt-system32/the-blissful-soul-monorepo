@@ -10,10 +10,12 @@ import {
   updateCartPromotionsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import {
+  FREE_PLATE_AUTO_ADD_KEY,
   FREE_PLATE_LABEL,
   FREE_PLATE_PROMO_CODE,
   getFreePlateCart,
   getFreePlateOffer,
+  isAutoAddedPlate,
   planFreePlate,
 } from "../../lib/free-plate-offer"
 
@@ -42,7 +44,7 @@ refreshCartItemsWorkflow.hooks.beforeRefreshingPaymentCollection(
       }
 
       const cartModule = container.resolve(Modules.CART) as any
-      const offer = await getFreePlateOffer(container)
+      const offer = await getFreePlateOffer(container, cart.sales_channel_id)
       const plan = planFreePlate(cart, offer)
 
       if (plan.removeItemIds.length) {
@@ -80,6 +82,13 @@ refreshCartItemsWorkflow.hooks.beforeRefreshingPaymentCollection(
     } catch (error: any) {
       // An offer problem must never stop customers from using their cart.
       logger.error(`[free-plate] Could not apply the offer to ${input.cart_id}: ${error.message}`)
+
+      // Nor may anyone pay for a plate they did not add. If it is being added
+      // right now, failing here undoes that. Otherwise take it out of the cart.
+      if (input.additional_data?.[FREE_PLATE_AUTO_ADD_KEY]) {
+        throw error
+      }
+      undo.removedItemIds = await removeAutoPlates(container, input.cart_id)
     }
 
     return new StepResponse(undefined, undo)
@@ -97,6 +106,16 @@ refreshCartItemsWorkflow.hooks.beforeRefreshingPaymentCollection(
     }
   }
 )
+
+async function removeAutoPlates(container: any, cartId: string): Promise<string[]> {
+  const cartModule = container.resolve(Modules.CART)
+  const items = await cartModule.listLineItems({ cart_id: cartId })
+  const ids = items.filter(isAutoAddedPlate).map((i: any) => i.id)
+  if (ids.length) {
+    await cartModule.softDeleteLineItems(ids)
+  }
+  return ids
+}
 
 /**
  * The code is not a coupon. POST /store/carts/:id/promotions skips the hook

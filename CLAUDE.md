@@ -126,7 +126,7 @@ Two keys are set per service category in the Medusa admin ("Edit Metadata"):
 ## Free Selenite Plate above ₹499
 
 One Selenite Plate is free once the **other** products in the cart plus delivery
-are above ₹499. Sessions never count. A plate the customer added becomes free; if
+are above ₹499. Sessions and courses never count. A plate the customer added becomes free; if
 there is none, one is added for them and removed again if the total drops.
 
 ```bash
@@ -148,6 +148,12 @@ DRY_RUN=1 npx medusa exec ./src/scripts/setup-free-plate.ts
 - **The auto-added line** carries `is_auto_gift` (storefront "FREE GIFT" UI) and
   `is_free_plate_offer`. `auto-add-gift.ts` must keep ignoring the second one, or
   it deletes the plate as a wrong-tier hamper.
+- **The gift must never block a paid order.** Medusa rejects an order after payment
+  when an item is sold out or its shipping profile does not match the delivery
+  method. So the plate is only auto-added when it is in stock and shares a
+  shipping profile with another product in the cart.
+- **Do not set a weight on the plate.** The checkout switches the whole cart to
+  per-kg delivery as soon as any item has a weight.
 - **The discount amount is stored pre-tax**, because the invoice and order emails
   scale adjustments up by the GST rate.
 

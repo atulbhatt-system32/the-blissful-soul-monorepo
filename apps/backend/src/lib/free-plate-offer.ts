@@ -1,10 +1,15 @@
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  getVariantAvailability,
+  Modules,
+} from "@medusajs/framework/utils"
 
 /**
  * "Selenite Plate free above ₹499" offer.
  *
  * Once the OTHER products in the cart plus delivery cross the limit, one plate
- * is free. Sessions never count towards the limit, and neither does the plate.
+ * is free. Sessions and courses never count towards the limit, and neither does
+ * the plate.
  *
  * Medusa promotions cannot express that condition, so the cart hook in
  * workflows/hooks/free-plate-offer.ts decides when the discount applies. The
@@ -28,13 +33,18 @@ export const FREE_PLATE_LINE_METADATA = {
   [FREE_PLATE_LINE_KEY]: true,
 }
 
-const SESSION_VALUES = ["session", "booking"]
+/** Tells the cart hook that the plate is being added by the offer right now. */
+export const FREE_PLATE_AUTO_ADD_KEY = "free_plate_auto_add"
+
+const DIGITAL_VALUES = ["session", "booking", "course"]
+const COURSE_CATEGORIES = ["course", "courses"]
 
 export type FreePlateOffer = {
   promotionId: string
   productId: string
-  /** null when the plate cannot be added automatically (e.g. unpublished). */
+  /** null when the plate cannot be added automatically (unpublished, sold out). */
   variantId: string | null
+  shippingProfileId: string | null
   threshold: number
 }
 
@@ -55,6 +65,7 @@ export type FreePlatePlan = {
 export const FREE_PLATE_CART_FIELDS = [
   "id",
   "completed_at",
+  "sales_channel_id",
   "total",
   "items.*",
   "items.adjustments.*",
@@ -63,6 +74,8 @@ export const FREE_PLATE_CART_FIELDS = [
   "items.product.metadata",
   "items.product.type.value",
   "items.product.tags.value",
+  "items.product.categories.handle",
+  "items.product.shipping_profile.id",
   "shipping_methods.*",
   "shipping_methods.adjustments.*",
   "shipping_methods.tax_lines.*",
@@ -76,16 +89,25 @@ export function isAutoAddedPlate(item: any): boolean {
   return isTrue(item?.metadata?.[FREE_PLATE_LINE_KEY])
 }
 
-/** Same signals the storefront uses to tell sessions from physical products. */
-export function isSessionItem(item: any): boolean {
+/**
+ * Sessions and courses. Same signals as the storefront's isDigitalOnlyCart: if
+ * one of these earned a plate, a cart that needs no delivery would suddenly ask
+ * for an address and a delivery charge.
+ */
+export function isDigitalItem(item: any): boolean {
   const product = item?.product
   const type = String(product?.type?.value ?? item?.product_type ?? "").toLowerCase()
   const tags = (product?.tags ?? []).map((t: any) => String(t?.value ?? "").toLowerCase())
+  const categories = (product?.categories ?? []).map((cat: any) => cat?.handle)
 
   return (
-    SESSION_VALUES.includes(type) ||
-    tags.some((t: string) => SESSION_VALUES.includes(t)) ||
+    item?.requires_shipping === false ||
+    DIGITAL_VALUES.includes(type) ||
+    tags.some((t: string) => DIGITAL_VALUES.includes(t)) ||
+    categories.some((handle: string) => COURSE_CATEGORIES.includes(handle)) ||
     isTrue(product?.metadata?.is_service) ||
+    isTrue(product?.metadata?.is_course) ||
+    product?.metadata?.drive_folder_id != null ||
     isTrue(item?.metadata?.is_booking) ||
     isTrue(item?.metadata?.is_session)
   )
@@ -118,7 +140,8 @@ function preTaxUnitPrice(item: any): number {
  * the cart, never on the order things were added:
  *
  *  - limit crossed, customer added a plate: one unit of theirs is free
- *  - limit crossed, no plate:               one is added for them, free
+ *  - limit crossed, no plate:               one is added for them, free, unless
+ *                                           it could block the order (see below)
  *  - limit not crossed:                     their own plate is full price, and
  *                                           an automatically added one goes away
  */
@@ -139,11 +162,10 @@ export function planFreePlate(cart: any, offer: FreePlateOffer | null): FreePlat
     return plan
   }
 
-  const productsTotal = items
-    .filter(
-      (i) => i.product_id !== offer.productId && !isAutoAddedPlate(i) && !isSessionItem(i)
-    )
-    .reduce((sum, i) => sum + Number(i.total ?? 0), 0)
+  const qualifyingItems = items.filter(
+    (i) => i.product_id !== offer.productId && !isAutoAddedPlate(i) && !isDigitalItem(i)
+  )
+  const productsTotal = qualifyingItems.reduce((sum, i) => sum + Number(i.total ?? 0), 0)
 
   const deliveryTotal = (cart.shipping_methods ?? []).reduce(
     (sum: number, m: any) => sum + Math.max(0, Number(m.total ?? m.amount ?? 0)),
@@ -166,6 +188,17 @@ export function planFreePlate(cart: any, offer: FreePlateOffer | null): FreePlat
     return plan
   }
 
+  // Medusa refuses to place an order, after the customer has paid, when an item is
+  // sold out or its shipping profile is not covered by the chosen delivery. A gift
+  // must never cause that, so it is only given when neither can happen.
+  const canAutoAdd =
+    offer.variantId != null &&
+    offer.shippingProfileId != null &&
+    qualifyingItems.some((i) => i.product?.shipping_profile?.id === offer.shippingProfileId)
+  if (!canAutoAdd) {
+    return plan
+  }
+
   const autoPlate = autoPlates.find((i) => i.product_id === offer.productId)
   if (autoPlate) {
     plan.free = { itemId: autoPlate.id, amount: preTaxUnitPrice(autoPlate) }
@@ -181,7 +214,10 @@ export function planFreePlate(cart: any, offer: FreePlateOffer | null): FreePlat
 }
 
 /** The running offer, or null when it is off, expired or not set up. */
-export async function getFreePlateOffer(container: any): Promise<FreePlateOffer | null> {
+export async function getFreePlateOffer(
+  container: any,
+  salesChannelId: string | null
+): Promise<FreePlateOffer | null> {
   const promotionModule = container.resolve(Modules.PROMOTION) as any
 
   const [promotion] = await promotionModule.listActivePromotions(
@@ -222,7 +258,15 @@ export async function getFreePlateOffer(container: any): Promise<FreePlateOffer 
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data: products } = await query.graph({
     entity: "product",
-    fields: ["id", "status", "metadata", "variants.id"],
+    fields: [
+      "id",
+      "status",
+      "metadata",
+      "shipping_profile.id",
+      "variants.id",
+      "variants.manage_inventory",
+      "variants.allow_backorder",
+    ],
     filters: { id: productId },
   })
   const product = products?.[0]
@@ -234,12 +278,30 @@ export async function getFreePlateOffer(container: any): Promise<FreePlateOffer 
     return null
   }
 
+  const variant = product.status === "published" ? product.variants?.[0] : null
+  const available = variant && (await isInStock(query, variant, salesChannelId))
+
   return {
     promotionId: promotion.id,
     productId,
-    variantId: product.status === "published" ? product.variants?.[0]?.id ?? null : null,
+    variantId: available ? variant.id : null,
+    shippingProfileId: product.shipping_profile?.id ?? null,
     threshold,
   }
+}
+
+async function isInStock(query: any, variant: any, salesChannelId: string | null) {
+  if (!variant.manage_inventory || variant.allow_backorder) {
+    return true
+  }
+  if (!salesChannelId) {
+    return false
+  }
+  const stock = await getVariantAvailability(query, {
+    variant_ids: [variant.id],
+    sales_channel_id: salesChannelId,
+  })
+  return Number(stock[variant.id]?.availability ?? 0) >= 1
 }
 
 export async function getFreePlateCart(container: any, cartId: string): Promise<any | null> {

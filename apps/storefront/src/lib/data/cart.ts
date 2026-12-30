@@ -284,7 +284,14 @@ export async function getCartForBookingStep() {
       headers,
       cache: "no-store",
     })
-    .then(({ cart }: { cart: HttpTypes.StoreCart }) => cart)
+    .then(({ cart }: { cart: HttpTypes.StoreCart }) => {
+      // The booking page charges the item totals it reads here. A free plate has
+      // its full price for a moment while it is being added, so never count it.
+      cart.items?.forEach((item) => {
+        if (item.metadata?.is_free_plate_offer) item.total = 0
+      })
+      return cart
+    })
     .catch(() => null)
 }
 
