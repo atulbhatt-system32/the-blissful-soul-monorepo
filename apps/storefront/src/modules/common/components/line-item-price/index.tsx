@@ -51,10 +51,12 @@ const LineItemPrice = ({
           })}
           data-testid="product-price"
         >
-          {convertToLocale({
-            amount: currentPrice,
-            currency_code: currencyCode,
-          })}
+          {hasReducedPrice && currentPrice === 0
+            ? "FREE"
+            : convertToLocale({
+                amount: currentPrice,
+                currency_code: currencyCode,
+              })}
         </span>
       </div>
     </div>

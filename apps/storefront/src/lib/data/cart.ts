@@ -307,6 +307,10 @@ export async function setShippingMethod({
       // are persisted, producing a negative shipping total on tax-inclusive rates.
       await sdk.store.cart.update(cartId, {}, {}, headers).catch(() => null)
 
+      // Delivery counts towards the free plate offer, so choosing it can add a
+      // gift. Wait for that subscriber, as the other cart actions here do.
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+
       const cartCacheTag = await getCacheTag("carts")
       revalidateTag(cartCacheTag)
     })

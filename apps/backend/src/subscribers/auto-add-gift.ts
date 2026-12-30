@@ -1,6 +1,7 @@
 import { type SubscriberConfig, type SubscriberArgs } from "@medusajs/medusa"
 import { addToCartWorkflow, deleteLineItemsWorkflow } from "@medusajs/medusa/core-flows"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { isAutoAddedPlate } from "../lib/free-plate-offer"
 
 // Metadata key used to mark auto-added gift line items
 const GIFT_METADATA_KEY = "is_auto_gift"
@@ -31,7 +32,9 @@ export default async function autoAddGift({
         if (!carts || carts.length === 0) return
         const cart = carts[0]
 
-        const allItems = cart.items ?? []
+        // The free Selenite Plate has its own rules (free-plate-auto-add.ts). Without
+        // this it would look like a wrong-tier hamper here and be deleted.
+        const allItems = (cart.items ?? []).filter((i: any) => !isAutoAddedPlate(i))
         const giftItems = allItems.filter((i: any) => i.metadata?.[GIFT_METADATA_KEY])
         const nonGiftItems = allItems.filter((i: any) => !i.metadata?.[GIFT_METADATA_KEY])
 

@@ -123,6 +123,34 @@ Two keys are set per service category in the Medusa admin ("Edit Metadata"):
 
 ---
 
+## Free Selenite Plate above ₹499
+
+One Selenite Plate is free once the **other** products in the cart plus delivery
+are above ₹499. Sessions never count. A plate the customer added becomes free; if
+there is none, one is added for them and removed again if the total drops.
+
+```bash
+npx medusa exec ./src/scripts/setup-free-plate.ts                 # turn on
+FREE_ABOVE=999 npx medusa exec ./src/scripts/setup-free-plate.ts  # change limit
+DRY_RUN=1 npx medusa exec ./src/scripts/setup-free-plate.ts
+```
+
+- **Production sets this up by itself.** The backend image runs the script with
+  `SETUP_ONCE=1` on every start: it creates the offer the first time and is a
+  no-op afterwards, so admin changes survive deploys.
+- **On/off:** status of the `FREE_SELENITE_PLATE` promotion in the admin.
+- **Limit:** `free_above_cart_total` in the plate's product metadata. If it is
+  missing or not a number, the offer is off.
+- **Do not make the promotion automatic.** Medusa promotions have no cart-amount
+  rule, so it would make every plate free. `workflows/hooks/free-plate-offer.ts`
+  applies the discount itself, on every cart refresh, before the payment amount
+  is calculated.
+- **The auto-added line** carries `is_auto_gift` (storefront "FREE GIFT" UI) and
+  `is_free_plate_offer`. `auto-add-gift.ts` must keep ignoring the second one, or
+  it deletes the plate as a wrong-tier hamper.
+- **The discount amount is stored pre-tax**, because the invoice and order emails
+  scale adjustments up by the GST rate.
+
 ## Automatic 50% crystal discount
 
 An automatic promotion (`AUTO_CRYSTAL_50`) takes 50% off physical crystals in the
